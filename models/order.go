@@ -43,11 +43,43 @@ type Order struct {
 	CreatedAt time.Time   `gorm:"autoCreateTime"`
 	UpdatedAt time.Time   `gorm:"autoUpdateTime"`
 
+	// Delivery, copied from the checkout form (a snapshot, like the item titles and prices).
+	// Empty DeliveryMethod = an order placed before delivery existed (migration 000010).
+	DeliveryMethod  DeliveryMethod
+	RecipientName   string
+	Phone           string // E.164: +77011234567
+	City            string // courier only
+	Address         string // courier: street, house, flat; pickup: the pickup point at that time
+	DeliveryComment string
+	DeliveryFeeTiyn money.Tiyn // already included in TotalTiyn
+
 	Items    []OrderItem  `gorm:"foreignKey:OrderID"`
 	Payments []Payment    `gorm:"foreignKey:OrderID"` // load newest first to use LastPayment
 	Events   []OrderEvent `gorm:"foreignKey:OrderID"`
 	User     *User        `gorm:"foreignKey:UserID"` // for the admin pages
 }
+
+// DeliveryMethod is how the customer gets the order.
+type DeliveryMethod string
+
+const (
+	DeliveryCourier DeliveryMethod = "courier"
+	DeliveryPickup  DeliveryMethod = "pickup"
+)
+
+// Label is the method as shown to people.
+func (m DeliveryMethod) Label() string {
+	switch m {
+	case DeliveryCourier:
+		return "Курьером"
+	case DeliveryPickup:
+		return "Самовывоз"
+	}
+	return "Не указан"
+}
+
+// ItemsTotal is what the goods cost, without the delivery.
+func (o Order) ItemsTotal() money.Tiyn { return o.TotalTiyn - o.DeliveryFeeTiyn }
 
 // ItemCount is the number of units in the order (2 × M + 1 × L = 3).
 func (o Order) ItemCount() int {

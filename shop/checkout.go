@@ -42,7 +42,7 @@ const startingTimeout = 30 * time.Second
 // PlaceOrder reserves one unit of the chosen size and creates a pending order that holds it
 // until ExpiresAt ("buy now" on the product page). Nothing is paid yet: that happens at the
 // bank (StartPayment).
-func PlaceOrder(db *gorm.DB, userID uint, item models.Clothes, size string, now time.Time) (models.Order, error) {
+func PlaceOrder(db *gorm.DB, userID uint, item models.Clothes, size string, d Delivery, now time.Time) (models.Order, error) {
 	items := []models.OrderItem{{
 		ClothesID:     &item.ID,
 		Title:         item.Title,
@@ -53,16 +53,24 @@ func PlaceOrder(db *gorm.DB, userID uint, item models.Clothes, size string, now 
 	var order models.Order
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		order, err = placeOrder(tx, userID, items, now)
+		order, err = placeOrder(tx, userID, items, d, now)
 		return err
 	})
 	return order, err
 }
 
+// ErrBadDelivery: the delivery form was not checked (or failed the check) before ordering.
+var ErrBadDelivery = errors.New("delivery details are missing or invalid")
+
 // placeOrder reserves every line and creates the pending order, inside the caller's
 // transaction. If one line is out of stock the caller's transaction rolls back, so the
 // lines reserved before it are released too: all or nothing.
-func placeOrder(tx *gorm.DB, userID uint, items []models.OrderItem, now time.Time) (models.Order, error) {
+func placeOrder(tx *gorm.DB, userID uint, items []models.OrderItem, d Delivery, now time.Time) (models.Order, error) {
+	// The page has already checked the form to show messages next to the fields; checking
+	// again here means no other caller (a test, a future API) can skip it.
+	if d.Check() != nil {
+		return models.Order{}, ErrBadDelivery
+	}
 	var total money.Tiyn
 	for _, it := range items {
 		total += it.LineTotal()
@@ -75,6 +83,7 @@ func placeOrder(tx *gorm.DB, userID uint, items []models.OrderItem, now time.Tim
 		ExpiresAt: &expires,
 		Items:     items,
 	}
+	d.apply(&order) // address, phone… and the delivery price added to TotalTiyn
 	if err := reserveItems(tx, order.Items); err != nil {
 		return models.Order{}, err
 	}

@@ -117,7 +117,7 @@ func LoadCart(db *gorm.DB, userID uint) ([]CartLine, money.Tiyn, error) {
 // CheckoutCart turns the whole cart into one pending order. Everything happens in one
 // transaction: if any line is out of stock, nothing is reserved and the cart stays as it
 // was (the error names the line). On success the cart is emptied.
-func CheckoutCart(db *gorm.DB, userID uint, now time.Time) (models.Order, error) {
+func CheckoutCart(db *gorm.DB, userID uint, d Delivery, now time.Time) (models.Order, error) {
 	var order models.Order
 	err := db.Transaction(func(tx *gorm.DB) error {
 		lines, _, err := LoadCart(tx, userID)
@@ -138,7 +138,7 @@ func CheckoutCart(db *gorm.DB, userID uint, now time.Time) (models.Order, error)
 				Quantity:      l.Quantity,
 			})
 		}
-		if order, err = placeOrder(tx, userID, items, now); err != nil {
+		if order, err = placeOrder(tx, userID, items, d, now); err != nil {
 			return err
 		}
 		return tx.Where("user_id = ?", userID).Delete(&models.CartItem{}).Error

@@ -76,7 +76,9 @@ EOF
 dc down -v --remove-orphans > /dev/null 2>&1
 if ! dc up -d --build > "$W/up.log" 2>&1; then echo "compose up failed:"; tail -20 "$W/up.log"; exit 1; fi
 check "shop answers"                        "$(curl -s -o /dev/null -w '%{http_code}' $S/healthz)" 200
-check "migration 9 (outbox) applied"        "$(q "SELECT version||' '||dirty FROM schema_migrations")" "9 false"
+# The newest migration file decides the expected version (000010_delivery.up.sql → 10).
+LATEST=$(ls "$REPO"/migrations/*.up.sql | sed 's#.*/0*\([0-9]*\)_.*#\1#' | sort -n | tail -1)
+check "all migrations applied"             "$(q "SELECT version||' '||dirty FROM schema_migrations")" "$LATEST false"
 check "kafka-init created the topic"        "$(dk inspect -f '{{.State.Status}} {{.State.ExitCode}}' pq-e2e-kafka_init)" "exited 0"
 check "  ...with 3 partitions"              "$(kt kafka-topics.sh --bootstrap-server localhost:29092 --describe --topic shop.order-events | grep -o 'PartitionCount: *[0-9]*' | tr -d ' ')" "PartitionCount:3"
 until_eq 1 30 sh -c "MSYS_NO_PATHCONV=1 docker logs pq-e2e-notifier 2>&1 | grep -c 'notifier: reading'"
@@ -92,11 +94,25 @@ curl -s -o /dev/null $(jar boss) --data-urlencode "size=M:5" \
   -d 'price=12000&title=Hoodie&brand=Q&category=Hoodies&color=Red&image_url=&description=x' $S/admin/clothes
 PID=$(q "SELECT id FROM clothes WHERE title='Hoodie'")
 check "product created"                     "$([ -n "$PID" ] && echo yes)" yes
-buy() {  # alice buys one M and pays with a test card; prints the order id
-  local u; u=$(loc $(jar alice) -d 'size=M' $S/payment/$PID)
+# Courier delivery, typed the way people do ("8 701 …"). Latin letters: curl.exe on Windows
+# mangles Cyrillic in arguments. 12 000 ₸ is below the free-delivery threshold → +1 500 ₸.
+DLV="delivery_method=courier&recipient_name=Alice&phone=8+701+123+45+67&city=Almaty&address=Abay+10%2C+kv+5"
+buy() {  # alice buys one M with courier delivery and pays with a test card; prints the order id
+  local u; u=$(loc $(jar alice) -d 'size=M' -d "$DLV" $S/payment/$PID)
   paycard "$u"
   q "SELECT max(o.id) FROM orders o JOIN users u ON u.id = o.user_id WHERE u.email = 'alice@example.com'"
 }
+norders() { q "SELECT count(*) FROM orders"; }
+
+echo "== 0b. delivery form"
+check "buy-now page: courier + pickup"      "$(curl -s $(jar alice) "$S/payment/$PID?size=M" | grep -c 'type="radio" name="delivery_method"')" 2
+check "  ...total = goods + 1 500 courier"  "$(curl -s $(jar alice) "$S/payment/$PID?size=M" | grep -o 'id="grandTotal">[^<]*' | sed 's/.*>//')" "13 500"
+check "empty cart → no checkout page"       "$(loc $(jar alice) $S/cart/checkout)" "$S/cart"
+before=$(norders)
+check "no phone → 422, the form again"      "$(curl -s -o "$W/bad.html" -w '%{http_code}' $(jar alice) -d 'size=M' -d 'delivery_method=courier&recipient_name=Alice&city=Almaty&address=Abay+10' $S/payment/$PID)" 422
+check "  ...says what is wrong"             "$(grep -c 'Телефон в формате' "$W/bad.html")" 1
+check "  ...keeps what was typed"           "$(grep -c 'value="Abay 10"' "$W/bad.html")" 1
+check "  ...no order, nothing reserved"     "$(norders) $(q "SELECT stock FROM clothes_variants WHERE clothes_id=$PID AND size='M'")" "$before 5"
 
 echo "== 1. paid → outbox → Kafka → notifier → letter"
 O1=$(buy)
@@ -107,6 +123,10 @@ check "outbox: 1 event, published"          "$(q "SELECT count(*)||' '||count(pu
 check "in Kafka, key = order id"            "$(kt kafka-console-consumer.sh --bootstrap-server localhost:29092 --topic shop.order-events --from-beginning --property print.key=true --timeout-ms 5000 2>/dev/null | awk '{print $1}' | sort -u | tr -d '\r\n')" "$O1"
 until_eq 1 30 nletters "№$O1 оплачен"
 check "letter «оплачен» in Mailpit"         "$(nletters "№$O1 оплачен")" 1
+check "  ...with the address and the fee"   "$(mp alice@example.com text | grep -c 'Доставка курьером: Almaty, Abay 10, kv 5\|Получатель: Alice, +7 701 123 45 67\|Доставка — 1 500 ₸')" 3
+check "order: delivery saved, normalized"   "$(q "SELECT delivery_method||' '||phone||' '||city||' '||delivery_fee_tiyn||' '||total_tiyn FROM orders WHERE id=$O1")" "courier +77011234567 Almaty 150000 1350000"
+check "customer's order page: the address"  "$(curl -s $(jar alice) $S/orders/$O1/result | grep -c 'Almaty, Abay 10, kv 5')" 1
+check "admin finds it by '8 (701) 123…'"    "$(curl -s $(jar boss) "$S/admin/orders?q=8+%28701%29+123-45-67" | grep -c "href=\"/admin/orders/$O1\"")" 1
 until_eq 0 15 lag
 check "notifier lag"                        "$(lag)" 0
 

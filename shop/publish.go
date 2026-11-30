@@ -41,5 +41,11 @@ func enqueueOrderEvent(tx *gorm.DB, h models.OrderEvent) error {
 			Title: it.Title, Size: it.Size, Quantity: it.Quantity, UnitPriceTiyn: int64(it.UnitPriceTiyn),
 		})
 	}
+	if o.DeliveryMethod != "" {
+		ev.Delivery = &events.Delivery{
+			Method: string(o.DeliveryMethod), Recipient: o.RecipientName, Phone: o.Phone,
+			City: o.City, Address: o.Address, Comment: o.DeliveryComment, FeeTiyn: int64(o.DeliveryFeeTiyn),
+		}
+	}
 	return outbox.Enqueue(tx, events.TopicOrderEvents, ev.Key(), ev)
 }

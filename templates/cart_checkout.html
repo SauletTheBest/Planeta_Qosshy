@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Оформление заказа — Planeta Qosshy</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="icon" href="/static/image/earth.png" type="image/png">
+</head>
+<body>
+{{template "site_header" .}}
+<div class="page-content">
+  <h1 class="page-title">Оформление заказа</h1>
+  <form action="/cart/checkout" method="POST" class="payment-layout">
+    <div class="payment-card">
+      {{template "delivery_form" .}}
+      <p style="color:#555;line-height:1.5;">
+        Дальше откроется защищённая страница платёжного сервиса Qosshy Pay.
+        Товары будут зарезервированы за вами на {{.reserveMins}} мин.
+      </p>
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top:8px;">Перейти к оплате</button>
+      <a href="/cart" class="btn btn-ghost btn-block" style="margin-top:12px;">← Вернуться в корзину</a>
+    </div>
+    <div class="order-summary">
+      <h3>Состав заказа</h3>
+      {{range .lines}}
+        <div class="summary-row">
+          <span>{{.Title}}{{if .Size}} ({{.Size}}){{end}} × {{.Quantity}}</span>
+          <span>{{.LineTotal}} ₸</span>
+        </div>
+      {{end}}
+      {{template "delivery_totals" .}}
+    </div>
+  </form>
+</div>
+{{template "site_footer" .}}
+{{template "delivery_script" .}}
+</body>
+</html>

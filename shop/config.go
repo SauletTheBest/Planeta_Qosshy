@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // time zone data inside the binary: Windows and slim Docker images may lack it
+
+	"planeta_qosshy/money"
 )
 
 var (
@@ -44,6 +46,25 @@ func MustConfigure() {
 	} else if v := os.Getenv("VERIFICATION_ADDRESS"); v != "" {
 		PublicURL = strings.TrimRight(v, "/")
 	}
+
+	CourierFee = tengeEnv("DELIVERY_FEE", CourierFee)
+	FreeDeliveryFrom = tengeEnv("FREE_DELIVERY_FROM", FreeDeliveryFrom)
+	if v := strings.TrimSpace(os.Getenv("PICKUP_POINT")); v != "" {
+		PickupPoint = v
+	}
+}
+
+// tengeEnv reads an amount in tenge like "1500" or "1 500" (0 is allowed).
+func tengeEnv(key string, fallback money.Tiyn) money.Tiyn {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	t, err := money.ParseTenge(v)
+	if err != nil {
+		log.Fatalf("%s must be an amount in tenge like 1500, got %q", key, v)
+	}
+	return t
 }
 
 // durationEnv reads values like "15m" or "30s".

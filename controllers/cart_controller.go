@@ -89,9 +89,38 @@ func CartUpdate(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, "/cart")
 }
 
+// CartCheckoutPage: GET /cart/checkout — what is being bought and the delivery form.
+func CartCheckoutPage(c *gin.Context) {
+	renderCartCheckout(c, http.StatusOK, deliveryDefaults(c), nil)
+}
+
+// renderCartCheckout shows the cart checkout page; after a failed submit, with what the
+// customer typed and the messages next to the wrong fields.
+func renderCartCheckout(c *gin.Context, code int, d shop.Delivery, errs shop.DeliveryErrors) {
+	lines, itemsTotal, err := shop.LoadCart(database.DB, c.GetUint("userID"))
+	if err != nil {
+		log.Println("cart checkout page:", err)
+		middleware.Page(c, http.StatusInternalServerError, "error.html", gin.H{"error": "Не удалось открыть корзину"})
+		return
+	}
+	if len(lines) == 0 {
+		backToCart(c, "info", "Корзина пуста.")
+		return
+	}
+	middleware.Page(c, code, "cart_checkout.html", withDeliveryForm(gin.H{
+		"lines":       lines,
+		"reserveMins": int(shop.ReservationTTL.Minutes()),
+	}, d, errs, itemsTotal))
+}
+
 // CartCheckout: POST /cart/checkout — one order for the whole cart, then off to the bank.
 func CartCheckout(c *gin.Context) {
-	order, err := shop.CheckoutCart(database.DB, c.GetUint("userID"), time.Now())
+	d := deliveryFromForm(c)
+	if errs := d.Check(); errs != nil {
+		renderCartCheckout(c, http.StatusUnprocessableEntity, d, errs)
+		return
+	}
+	order, err := shop.CheckoutCart(database.DB, c.GetUint("userID"), d, time.Now())
 	var oos *shop.OutOfStockError
 	switch {
 	case errors.As(err, &oos):

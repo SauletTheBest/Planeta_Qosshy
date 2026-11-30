@@ -7,7 +7,13 @@ REPO="$(cd "$HERE/../.." && pwd)"
 # Work folder for binaries, cookies, logs. NOT inside the repo: its path has a space and
 # Cyrillic letters ("Рабочий стол"), which break unquoted arguments and curl.exe.
 RUN="${RUN:-/tmp/planeta-e2e}"
-S=http://127.0.0.1:8080; K=http://127.0.0.1:8081
+# Ports of the shop and the bank started by this script. Change them if 8080/8081 are
+# taken, e.g. by your docker-compose stand:  E2E_BANK_PORT=18081 bash testC.sh
+SP=${E2E_SHOP_PORT:-8080}; KP=${E2E_BANK_PORT:-8081}
+S=http://127.0.0.1:$SP; K=http://127.0.0.1:$KP
+# Every order needs a delivery since migration 000010. Pickup is free, so the totals checked
+# below stay as they were. The phone is typed the "8 701…" way: the shop normalizes it.
+DLV="delivery_method=pickup&recipient_name=Test+Buyer&phone=87011234567"
 KEY=$(openssl rand -hex 24); SECRET=$(openssl rand -hex 24); CS=$(openssl rand -base64 32)
 pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1 ($2)"; pass=$((pass+1)); else echo "FAIL  $1 (got '$2', want '$3')"; fail=$((fail+1)); fi; }
@@ -25,7 +31,7 @@ signed() {
   local sig; sig=$(printf '%s.%s' "$2" "$1" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
   curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Qosshy-Signature: t=$2,v1=$sig" -d "$1" $S/payments/webhook
 }
-buy() { curl -s -o /dev/null -w '%{redirect_url}' $A -d 'size=M' $S/payment/$P; }   # → bank page URL
+buy() { curl -s -o /dev/null -w '%{redirect_url}' $A -d 'size=M' -d "$DLV" $S/payment/$P; }   # → bank page URL
 last_order() { q "SELECT max(id) FROM orders"; }
 variant() { q "SELECT stock FROM clothes_variants WHERE clothes_id=$P AND size='M'"; }
 events() { q "SELECT string_agg(action, ',' ORDER BY id) FROM order_events WHERE order_id=$1"; }
@@ -33,14 +39,14 @@ flash_on() { page $B "$1" | grep -c "$2"; }
 
 start_bank() {
   mkdir -p "$RUN/bank"; cd "$RUN/bank"
-  PORT=8081 PUBLIC_URL=$K API_KEY=$KEY WEBHOOK_SECRET=$SECRET MERCHANT_WEBHOOK_URL=$S/payments/webhook MERCHANT_SITE_URL=$S \
+  PORT=$KP PUBLIC_URL=$K API_KEY=$KEY WEBHOOK_SECRET=$SECRET MERCHANT_WEBHOOK_URL=$S/payments/webhook MERCHANT_SITE_URL=$S \
     "$RUN/payments.exe" > "$RUN/bankB.out" 2>&1 & BANK=$!
   cd "$RUN"
 }
 start_shop() {  # $1 = PAYMENT_API_URL
   cd "$REPO"
   env "DATABASE_URL=host=127.0.0.1 port=55442 user=postgres password=test dbname=planeta_qosshy sslmode=disable" \
-    COOKIE_SECRET=$CS PAYMENT_API_URL=$1 PAYMENT_API_KEY=$KEY PAYMENT_WEBHOOK_SECRET=$SECRET \
+    PORT=$SP COOKIE_SECRET=$CS PAYMENT_API_URL=$1 PAYMENT_API_KEY=$KEY PAYMENT_WEBHOOK_SECRET=$SECRET \
     PUBLIC_URL=$S SMTP_HOST= SMTP_USER= TRUSTED_PROXIES=127.0.0.1 \
     ORDER_RESERVATION_TTL=20s ORDER_EXPIRY_GRACE=2s ORDER_EXPIRY_INTERVAL=2s \
     "$RUN/app.exe" >> "$RUN/shopB.out" 2>&1 & APP=$!

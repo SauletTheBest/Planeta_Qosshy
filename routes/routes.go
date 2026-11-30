@@ -29,6 +29,7 @@ var TemplateFuncs = template.FuncMap{
 	"add":      func(a, b int) int { return a + b },
 	"sub":      func(a, b int) int { return a - b },
 	"datetime": controllers.FormatTime, // {{datetime .CreatedAt}} → 05.11.2026 14:30 (shop time zone)
+	"phone":    util.FormatPhone,       // {{phone .Phone}} → +7 701 123 45 67
 }
 
 func SetupRouter() *gin.Engine {
@@ -118,6 +119,7 @@ func SetupRouter() *gin.Engine {
 		cart.GET("/", controllers.CartPage)
 		cart.POST("/add", controllers.CartAdd)
 		cart.POST("/update", controllers.CartUpdate)
+		cart.GET("/checkout", controllers.CartCheckoutPage) // the delivery form
 		cart.POST("/checkout", controllers.CartCheckout)
 	}
 

@@ -1,0 +1,116 @@
+{{/* Delivery parts shared by both checkout pages (payment.html = "buy now",
+     cart_checkout.html = the cart), the order page and the admin order page.
+     The data comes from controllers/delivery_form.go (withDeliveryForm). */}}
+
+{{/* The form fields. Put it INSIDE the page's <form>. */}}
+{{define "delivery_form"}}
+<fieldset class="delivery-form" data-items-total="{{printf "%d" .itemsTotal}}">
+  <legend>Как получить заказ</legend>
+  <div class="delivery-methods">
+    <label class="delivery-option">
+      <input type="radio" name="delivery_method" value="courier" data-fee="{{printf "%d" .courierFee}}"
+             {{if eq (print .d.Method) "courier"}}checked{{end}}>
+      <span class="delivery-option-body">
+        <strong>Курьером</strong>
+        <small>{{if .courierFee}}{{.courierFee}} ₸{{else}}бесплатно{{end}}{{if .freeFrom}} · бесплатно от {{.freeFrom}} ₸{{end}}</small>
+      </span>
+    </label>
+    <label class="delivery-option">
+      <input type="radio" name="delivery_method" value="pickup" data-fee="0"
+             {{if eq (print .d.Method) "pickup"}}checked{{end}}>
+      <span class="delivery-option-body">
+        <strong>Самовывоз</strong>
+        <small>бесплатно · {{.pickupPoint}}</small>
+      </span>
+    </label>
+  </div>
+  {{with .errs.method}}<p class="field-error">{{.}}</p>{{end}}
+
+  <div class="form-group">
+    <label for="recipient_name">Получатель</label>
+    <input type="text" id="recipient_name" name="recipient_name" value="{{.d.Name}}" maxlength="100"
+           autocomplete="name" placeholder="Имя и фамилия" required>
+    {{with .errs.name}}<p class="field-error">{{.}}</p>{{end}}
+  </div>
+  <div class="form-group">
+    <label for="phone">Телефон</label>
+    <input type="tel" id="phone" name="phone" value="{{phone .d.Phone}}" maxlength="25"
+           autocomplete="tel" inputmode="tel" placeholder="+7 701 123 45 67" required>
+    {{with .errs.phone}}<p class="field-error">{{.}}</p>{{else}}<p class="field-hint">Позвоним, если что-то пойдёт не так с заказом.</p>{{end}}
+  </div>
+
+  {{/* Hidden by the script for pickup; without JavaScript they stay visible and the
+       server simply ignores them for pickup. No "required" here for that reason. */}}
+  <div class="courier-only" id="courierFields">
+    <div class="form-group">
+      <label for="city">Город</label>
+      <input type="text" id="city" name="city" value="{{.d.City}}" maxlength="60" list="kzCities"
+             autocomplete="address-level2" placeholder="Алматы">
+      <datalist id="kzCities">{{range .cities}}<option value="{{.}}">{{end}}</datalist>
+      {{with .errs.city}}<p class="field-error">{{.}}</p>{{end}}
+    </div>
+    <div class="form-group">
+      <label for="address">Адрес</label>
+      <input type="text" id="address" name="address" value="{{.d.Address}}" maxlength="200"
+             autocomplete="street-address" placeholder="ул. Абая, 10, кв. 5">
+      {{with .errs.address}}<p class="field-error">{{.}}</p>{{end}}
+    </div>
+  </div>
+
+  <div class="form-group">
+    <label for="delivery_comment">Комментарий <small>(необязательно)</small></label>
+    <textarea id="delivery_comment" name="delivery_comment" rows="2" maxlength="300"
+              placeholder="Подъезд, этаж, домофон, удобное время">{{.d.Comment}}</textarea>
+    {{with .errs.comment}}<p class="field-error">{{.}}</p>{{end}}
+  </div>
+</fieldset>
+{{end}}
+
+{{/* Summary rows for the right-hand column: goods + delivery = total. */}}
+{{define "delivery_totals"}}
+<div class="summary-row"><span>Товары</span><span>{{.itemsTotal}} ₸</span></div>
+<div class="summary-row"><span>Доставка</span><span id="deliveryFee">{{if .fee}}{{.fee}} ₸{{else}}бесплатно{{end}}</span></div>
+<div class="summary-row total"><span>Итого</span><span><span id="grandTotal">{{.grandTotal}}</span> ₸</span></div>
+{{end}}
+
+{{/* Put it at the end of <body>: it looks for the summary rows, which come after the form. */}}
+{{define "delivery_script"}}
+<script>
+// The page works without this script (all fields shown, the server counts the price).
+// With it: the address fields hide for pickup and the total follows the chosen method.
+(function () {
+  var box = document.querySelector('.delivery-form');
+  if (!box) return;
+  var items = parseInt(box.dataset.itemsTotal, 10);
+  var courierFields = document.getElementById('courierFields');
+  var feeEl = document.getElementById('deliveryFee');
+  var totalEl = document.getElementById('grandTotal');
+
+  function tenge(tiyn) { // 150000 → "1 500", 199950 → "1 999,50" (like money.Tiyn on the server)
+    return (tiyn / 100).toLocaleString('ru-RU', {
+      minimumFractionDigits: tiyn % 100 ? 2 : 0, maximumFractionDigits: 2
+    });
+  }
+  function update() {
+    var chosen = box.querySelector('input[name="delivery_method"]:checked');
+    courierFields.hidden = !!chosen && chosen.value === 'pickup';
+    var fee = chosen ? parseInt(chosen.dataset.fee, 10) : 0;
+    if (feeEl) feeEl.textContent = fee ? tenge(fee) + ' ₸' : 'бесплатно';
+    if (totalEl) totalEl.textContent = tenge(items + fee);
+  }
+  box.addEventListener('change', update);
+  update();
+})();
+</script>
+{{end}}
+
+{{/* Where the order goes: the customer's order page and the admin order page.
+     The argument is the order. Nothing for orders placed before delivery existed. */}}
+{{define "delivery_info"}}{{if .DeliveryMethod}}
+<div class="delivery-info">
+  <h3>Получение</h3>
+  <p><strong>{{.DeliveryMethod.Label}}</strong>: {{if .City}}{{.City}}, {{end}}{{.Address}}</p>
+  <p>Получатель: {{.RecipientName}}, <a href="tel:{{.Phone}}">{{phone .Phone}}</a></p>
+  {{with .DeliveryComment}}<p>Комментарий: {{.}}</p>{{end}}
+</div>
+{{end}}{{end}}

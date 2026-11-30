@@ -88,7 +88,7 @@ Planeta_Qosshy/
 ├── notify/             # Order event → customer email, duplicate guard
 ├── cmd/notifier/       # The notifier service (its own process, same Docker image)
 ├── money/              # Money as int64 tiyn (1 ₸ = 100 tiyn) — never float
-├── migrations/         # 000001…000009 *.up.sql / *.down.sql, embedded with go:embed
+├── migrations/         # 000001…000010 *.up.sql / *.down.sql, embedded with go:embed
 ├── database/           # Connection pool, migrations runner, error helpers
 ├── middleware/         # Auth, admin role, CSRF guard, per-IP rate limit, JSON logger, flash messages
 ├── models/             # GORM models: User, Clothes(+Variants), Order(+Items, Payments, Events), Cart...
@@ -96,7 +96,7 @@ Planeta_Qosshy/
 ├── templates/          # Server-side HTML (shared admin parts in _admin_parts.html)
 ├── util/               # Email, validation, random tokens
 ├── scripts/e2e/        # End-to-end checks: real shop + real bank + temp DB, 184 checks
-├── scripts/kafka-demo/ # Kafka explained (RU) + e2e on a throw-away compose copy, 32 checks
+├── scripts/kafka-demo/ # Kafka explained (RU) + e2e on a throw-away compose copy, 43 checks
 └── .github/workflows/  # CI
 ```
 
@@ -186,6 +186,24 @@ sequenceDiagram
 
 ---
 
+### 🚚 Delivery
+
+The checkout form (both "buy now" and the cart) asks how to get the order: **courier**
+(city + address; `DELIVERY_FEE`, free from `FREE_DELIVERY_FROM`) or **pickup**
+(`PICKUP_POINT`, free), plus the recipient's name, phone and an optional comment.
+
+* Saved **on the order as a snapshot** (migration 000010), like item titles and prices: if
+  the customer moves, old orders still show where they really went. The next checkout form
+  is pre-filled from the customer's last order.
+* The phone is normalized to E.164 (`8 (701) 123-45-67` → `+77011234567`, Kazakhstan
+  `+7 7XX` only), so the admin finds an order by the phone typed in any form.
+* The delivery price is part of `total_tiyn`: the bank charges and refunds it with the goods.
+* Checked twice: by the page (messages next to the fields) and by `CHECK` constraints in
+  the database (a courier order without an address can't be stored even by a bug).
+* The Kafka event carries `delivery` (a new optional field), the customer's email shows it.
+
+---
+
 ### 📨 Order events (Kafka)
 
 Every change of an order (paid, shipped, delivered, cancelled, expired, refunded) is written
@@ -272,6 +290,8 @@ All of them are listed with comments in [`.env.example`](.env.example). The main
 | `COOKIE_SECURE` | | `true` behind HTTPS |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SUPPORT_EMAIL` | | Email; without them emails are skipped |
 | `ORDER_RESERVATION_TTL` | | How long an unpaid order holds its items (default `15m`) |
+| `DELIVERY_FEE` / `FREE_DELIVERY_FROM` | | Courier price in tenge (default 1500), free from this goods total (default 30000, `0` = never) |
+| `PICKUP_POINT` | | The pickup address shown at checkout and copied into pickup orders |
 | `SHOP_TIMEZONE` | | Where "today" starts in the statistics (default `Asia/Almaty`) |
 | `TRUSTED_PROXIES` / `TRUSTED_ORIGINS` | | IPs of a reverse proxy; extra site addresses for forms |
 | `UPLOAD_DIR` | | Product photos (default `uploads`) |
@@ -311,7 +331,7 @@ The bank runs separately: see its repository.
 | Unit tests | `go test ./...` | nothing |
 | Integration tests (real PostgreSQL: oversell race, cart all-or-nothing, expiry, webhook idempotency, outbox, notifier) | `TEST_DATABASE_URL="host=… dbname=… " go test -tags=integration -race ./...` | a **throw-away** database — the tests empty it |
 | End-to-end, 184 checks | `scripts/e2e/build.sh` then `bash scripts/e2e/testA.sh` (B, C) | Windows + Git Bash + Docker, see [scripts/e2e/README.md](scripts/e2e/README.md) |
-| Kafka end-to-end, 32 checks (outbox, offsets, Kafka/notifier outages, no duplicate emails) | `bash scripts/kafka-demo/e2e.sh` | Git Bash + Docker; runs on a throw-away compose copy |
+| Kafka end-to-end, 43 checks (delivery form, outbox, offsets, Kafka/notifier outages, no duplicate emails) | `bash scripts/kafka-demo/e2e.sh` | Git Bash + Docker; runs on a throw-away compose copy |
 
 CI (`.github/workflows/ci.yml`) runs vet, the unit and integration tests with the race
 detector, and builds the Docker image on every pull request.

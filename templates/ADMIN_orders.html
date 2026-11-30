@@ -14,7 +14,7 @@
     <h1>Заказы</h1>
     <form method="GET" action="/admin/orders" class="admin-search">
       <input type="hidden" name="status" value="{{.status}}">
-      <input type="text" name="q" value="{{.q}}" placeholder="№ заказа, email или имя">
+      <input type="text" name="q" value="{{.q}}" placeholder="№ заказа, телефон, email или имя">
       <button type="submit" class="btn btn-outline">Найти</button>
     </form>
   </div>
@@ -36,7 +36,9 @@
       <tr>
         <td>{{.ID}}</td>
         <td>{{datetime .CreatedAt}}</td>
-        <td>{{with .User}}{{.Username}}<br><small style="color:#888;">{{.Email}}</small>{{end}}</td>
+        <td>{{with .User}}{{.Username}}<br><small style="color:#888;">{{.Email}}</small>{{end}}
+            {{with .Phone}}<br><small style="color:#888;">{{phone .}}</small>{{end}}
+            {{if .DeliveryMethod}}<br><small style="color:#888;">{{.DeliveryMethod.Label}}{{with .City}}, {{.}}{{end}}</small>{{end}}</td>
         <td>
           {{range $i, $it := .Items}}{{if $i}}, {{end}}{{$it.Title}}{{if $it.Size}} ({{$it.Size}}){{end}}{{if gt $it.Quantity 1}} ×{{$it.Quantity}}{{end}}{{end}}
         </td>

@@ -8,7 +8,15 @@ REPO="$(cd "$HERE/../.." && pwd)"
 # Cyrillic letters ("Рабочий стол"), which break unquoted arguments and curl.exe.
 RUN="${RUN:-/tmp/planeta-e2e}"
 RUNW=$(cygpath -m "$RUN")
-S=http://127.0.0.1:8080; K=http://127.0.0.1:8081
+# Ports of the shop and the bank started by this script. Change them if 8080/8081 are
+# taken, e.g. by your docker-compose stand:  E2E_BANK_PORT=18081 bash testC.sh
+SP=${E2E_SHOP_PORT:-8080}; KP=${E2E_BANK_PORT:-8081}
+S=http://127.0.0.1:$SP; K=http://127.0.0.1:$KP
+# Step 0 starts the OLD shop (schema v7), which always listens on :8080 — it had no PORT.
+[ "$SP" = 8080 ] || echo "NOTE: E2E_SHOP_PORT=$SP — step 0 (the old v7 shop) needs 8080 and will fail"
+# Every order needs a delivery since migration 000010. Pickup is free, so the totals checked
+# below stay as they were. The phone is typed the "8 701…" way: the shop normalizes it.
+DLV="delivery_method=pickup&recipient_name=Test+Buyer&phone=87011234567"
 KEY=$(openssl rand -hex 24); SECRET=$(openssl rand -hex 24); CS=$(openssl rand -base64 32)
 UP="$RUN/uploads-test"
 pass=0; fail=0
@@ -28,7 +36,7 @@ stock() { q "SELECT stock FROM clothes_variants WHERE clothes_id=$1 AND size='$2
 start_shop() {  # $1 = binary
   if [ "$1" = "$RUN/app7.exe" ]; then cd "$RUN/v7-src"; else cd "$REPO"; fi
   env "DATABASE_URL=host=127.0.0.1 port=55443 user=postgres password=test dbname=planeta_qosshy sslmode=disable" \
-    COOKIE_SECRET=$CS PAYMENT_API_URL=$K PAYMENT_API_KEY=$KEY PAYMENT_WEBHOOK_SECRET=$SECRET \
+    PORT=$SP COOKIE_SECRET=$CS PAYMENT_API_URL=$K PAYMENT_API_KEY=$KEY PAYMENT_WEBHOOK_SECRET=$SECRET \
     PUBLIC_URL=$S VERIFICATION_ADDRESS=$S TRUSTED_PROXIES=127.0.0.1 UPLOAD_DIR="$RUNW/uploads-test" \
     SMTP_HOST=127.0.0.1 SMTP_PORT=1025 SMTP_USER=shop@test.local SMTP_PASS=x \
     ORDER_RESERVATION_TTL=20s ORDER_EXPIRY_GRACE=2s ORDER_EXPIRY_INTERVAL=2s \
@@ -44,7 +52,7 @@ docker run -d --rm --name pq-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 
 docker run -d --rm --name pq-tc -e POSTGRES_PASSWORD=test -e POSTGRES_DB=planeta_qosshy -p 127.0.0.1:55443:5432 --memory 256m postgres:16-alpine >/dev/null
 for i in $(seq 1 30); do docker exec pq-tc pg_isready -U postgres -d planeta_qosshy >/dev/null 2>&1 && break; sleep 1; done; sleep 2
 mkdir -p "$RUN/bank"; cd "$RUN/bank"
-PORT=8081 PUBLIC_URL=$K API_KEY=$KEY WEBHOOK_SECRET=$SECRET MERCHANT_WEBHOOK_URL=$S/payments/webhook MERCHANT_SITE_URL=$S \
+PORT=$KP PUBLIC_URL=$K API_KEY=$KEY WEBHOOK_SECRET=$SECRET MERCHANT_WEBHOOK_URL=$S/payments/webhook MERCHANT_SITE_URL=$S \
   "$RUN/payments.exe" > "$RUN/bankC.out" 2>&1 & BANK=$!
 cd "$RUN"
 
@@ -55,7 +63,7 @@ OLDTOKEN=$(q "SELECT verification_token FROM users WHERE email='olduser@example.
 check "v7 stored the raw token"             "${#OLDTOKEN}" 44
 stop_shop
 start_shop "$RUN/app.exe" || echo "shop did not start"
-check "schema at version 8"                 "$(q "SELECT version||' '||dirty FROM schema_migrations")" "8 false"
+check "schema at version 8 or newer"        "$(q "SELECT (version >= 8)::text||' '||dirty FROM schema_migrations")" "true false"
 check "token in DB is now a hash"           "$(q "SELECT length(verification_token)||' '||(verification_token <> '$OLDTOKEN')||' '||(verification_sent_at IS NOT NULL) FROM users WHERE email='olduser@example.com'")" "64 true true"
 check "the link from the old email works"   "$(loc "$S/auth/verify?token=$OLDTOKEN")" "$S/auth/login?verified=1"
 check "  ...user verified, token cleared"   "$(q "SELECT verified||' '||coalesce(verification_token,'') FROM users WHERE email='olduser@example.com'")" "true "
@@ -87,14 +95,14 @@ check "3 lines, total 18 000 ₸"             "$(q "SELECT count(*) FROM cart_it
 check "nothing reserved by the cart"        "$(stock $P S) $(stock $P M) $(stock $Q 'One size')" "2 1 5"
 code $(jar bob) -d "variant_id=$VS&quantity=0" $S/cart/update >/dev/null
 check "bob can't touch alice's cart"        "$(q "SELECT quantity FROM cart_items WHERE variant_id=$VS")" 2
-loc $(jar bob) -d 'size=S' $S/payment/$P >/dev/null                 # bob buys one S meanwhile
+loc $(jar bob) -d 'size=S' -d "$DLV" $S/payment/$P >/dev/null                 # bob buys one S meanwhile
 check "bob took one S"                      "$(stock $P S)" 1
-code $A -X POST $S/cart/checkout >/dev/null
+code $A -d "$DLV" $S/cart/checkout >/dev/null
 check "checkout refused: names the item"    "$(flash alice $S/cart/ 'Hoodie» (S): осталось только 1 шт.')" 1
 check "  ...all or nothing: nothing taken"  "$(stock $P S) $(stock $P M) $(stock $Q 'One size') $(q "SELECT count(*) FROM cart_items")" "1 1 5 3"
 check "  ...no order for alice"             "$(q "SELECT count(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE u.email='alice@example.com'")" 0
 code $A -d "variant_id=$VS&quantity=1" $S/cart/update >/dev/null
-U=$(loc $A -X POST $S/cart/checkout)
+U=$(loc $A -d "$DLV" $S/cart/checkout)
 check "checkout → bank page"                "${U%/pay_*}" "$K/pay"
 O=$(q "SELECT max(o.id) FROM orders o JOIN users u ON u.id=o.user_id WHERE u.email='alice@example.com'")
 check "one order, 3 lines, 13 000 ₸"        "$(q "SELECT count(*)||' '||sum(quantity) FROM order_items WHERE order_id=$O") $(q "SELECT total_tiyn FROM orders WHERE id=$O")" "3 5 1300000"
@@ -105,7 +113,7 @@ check "paid"                                "$(q "SELECT status FROM orders WHER
 check "admin sees all 3 lines"              "$(curl -s $(jar boss) $S/admin/orders/$O | grep -c 'Hoodie\|Socks')" 3
 check "profile shows the purchases"         "$([ "$(curl -s $A $S/profile/ | grep -c 'Hoodie\|Socks')" -ge 3 ] && echo yes)" yes
 code $A -d "clothes_id=$Q&quantity=2" $S/cart/add >/dev/null
-loc $A -X POST $S/cart/checkout >/dev/null
+loc $A -d "$DLV" $S/cart/checkout >/dev/null
 O2=$(q "SELECT max(id) FROM orders")
 check "unpaid cart order reserves"          "$(stock $Q 'One size')" 0
 echo "      waiting for the 20s reservation to run out…"

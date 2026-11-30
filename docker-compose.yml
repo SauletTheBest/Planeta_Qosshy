@@ -53,6 +53,10 @@ services:
       - PAYMENT_API_KEY=${PAYMENT_API_KEY:?set PAYMENT_API_KEY in .env}
       - PAYMENT_WEBHOOK_SECRET=${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET in .env}
       - ORDER_RESERVATION_TTL=${ORDER_RESERVATION_TTL:-15m}
+      # Delivery prices in tenge and the pickup point (placeholders until the shop has real ones)
+      - DELIVERY_FEE=${DELIVERY_FEE:-1500}
+      - FREE_DELIVERY_FROM=${FREE_DELIVERY_FROM:-30000}
+      - PICKUP_POINT=${PICKUP_POINT:-}
       - UPLOAD_DIR=/app/uploads
       # Order events go to Kafka through the outbox. The shop does NOT wait for Kafka at
       # startup: while it is down, events pile up in outbox_events and go out later.

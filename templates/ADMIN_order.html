@@ -58,6 +58,15 @@
   </div>
 
   <div class="panel">
+    {{if .order.DeliveryMethod}}
+      {{template "delivery_info" .order}}
+    {{else}}
+      <h3>Получение</h3>
+      <p style="color:#888;">Заказ оформлен до того, как в магазине появилась доставка: адреса и телефона нет.</p>
+    {{end}}
+  </div>
+
+  <div class="panel">
     <h3 style="margin-bottom:12px;">Товары</h3>
     <table class="data-table">
       <thead><tr><th>Товар</th><th>Размер</th><th>Цена</th><th>Кол-во</th><th>Сумма</th></tr></thead>
@@ -71,6 +80,7 @@
           <td>{{.LineTotal}} ₸</td>
         </tr>
       {{end}}
+        {{if .order.DeliveryFeeTiyn}}<tr><td colspan="4" style="text-align:right;">Доставка</td><td>{{.order.DeliveryFeeTiyn}} ₸</td></tr>{{end}}
         <tr><td colspan="4" style="text-align:right;font-weight:700;">Итого</td><td style="font-weight:700;">{{.order.TotalTiyn}} ₸</td></tr>
       </tbody>
     </table>

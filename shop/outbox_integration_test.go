@@ -45,7 +45,7 @@ func (l testLog) Warnf(f string, a ...any) { l.t.Logf("WARN "+f, a...) }
 // paidOrder places an order and pays it through the bank webhook path.
 func paidOrder(t *testing.T, db *gorm.DB, buyer models.User, item models.Clothes, size string) models.Order {
 	t.Helper()
-	order, err := PlaceOrder(db, buyer.ID, item, size, time.Now())
+	order, err := PlaceOrder(db, buyer.ID, item, size, pickup, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

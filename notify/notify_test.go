@@ -73,3 +73,28 @@ func TestCancelReasonIsShown(t *testing.T) {
 		t.Fatalf("no reason in:\n%s", l.Body)
 	}
 }
+
+func TestLetterShowsTheDelivery(t *testing.T) {
+	ev := sampleEvent(events.TypeShipped, "shipped")
+	ev.TotalTiyn += 1500_00
+	ev.Delivery = &events.Delivery{Method: "courier", Recipient: "Алия", Phone: "+77011234567",
+		City: "Алматы", Address: "ул. Абая, 10, кв. 5", Comment: "домофон 5", FeeTiyn: 1500_00}
+	l, _ := Letter(ev, "")
+	for _, want := range []string{"Доставка — 1 500 ₸", "Итого: 26 500 ₸",
+		"Доставка курьером: Алматы, ул. Абая, 10, кв. 5", "Получатель: Алия, +7 701 123 45 67", "Комментарий: домофон 5"} {
+		if !strings.Contains(l.Body, want) {
+			t.Errorf("no %q in:\n%s", want, l.Body)
+		}
+	}
+
+	ev.Delivery = &events.Delivery{Method: "pickup", Recipient: "Алия", Phone: "+77011234567", Address: "Алматы, Достык 5"}
+	l, _ = Letter(ev, "")
+	if !strings.Contains(l.Body, "Самовывоз: Алматы, Достык 5") || strings.Contains(l.Body, "Доставка —") {
+		t.Errorf("pickup: the point, and no delivery price line:\n%s", l.Body)
+	}
+
+	ev.Delivery = nil // an order from before delivery existed: the letter is as before
+	if l, _ = Letter(ev, ""); strings.Contains(l.Body, "Получатель") {
+		t.Errorf("no delivery block for old orders:\n%s", l.Body)
+	}
+}

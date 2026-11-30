@@ -46,6 +46,20 @@ type OrderEvent struct {
 	Items      []Item    `json:"items"`
 	Note       string    `json:"note,omitempty"` // e.g. the reason of a cancellation
 	OccurredAt time.Time `json:"occurred_at"`
+	// Added later without a version bump: a new OPTIONAL field, readers built before it
+	// simply ignore it. nil for orders placed before delivery existed.
+	Delivery *Delivery `json:"delivery,omitempty"`
+}
+
+// Delivery is how and where the order goes. TotalTiyn already includes FeeTiyn.
+type Delivery struct {
+	Method    string `json:"method"` // courier | pickup
+	Recipient string `json:"recipient"`
+	Phone     string `json:"phone"` // E.164: +77011234567
+	City      string `json:"city,omitempty"`
+	Address   string `json:"address"` // courier: street, house, flat; pickup: the pickup point
+	Comment   string `json:"comment,omitempty"`
+	FeeTiyn   int64  `json:"fee_tiyn"`
 }
 
 type Customer struct {

@@ -50,7 +50,9 @@
     <div class="order-item-price">{{.UnitPriceTiyn}} ₸</div>
   </div>
   {{end}}
+  {{if .order.DeliveryFeeTiyn}}<div style="text-align:right;color:#555;margin-top:8px;">Доставка: {{.order.DeliveryFeeTiyn}} ₸</div>{{end}}
   <div style="text-align:right;font-weight:600;margin-top:8px;">Итого: {{.order.TotalTiyn}} ₸</div>
+  {{template "delivery_info" .order}}
   <p><a href="/orders">← Все заказы</a></p>
 </div>
 </body>

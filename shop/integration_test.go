@@ -107,7 +107,7 @@ func TestLastItemIsSoldOnce(t *testing.T) {
 		wg.Add(1)
 		go func(userID uint) {
 			defer wg.Done()
-			_, err := PlaceOrder(db, userID, item, "M", time.Now())
+			_, err := PlaceOrder(db, userID, item, "M", pickup, time.Now())
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -143,7 +143,7 @@ func TestCartCheckoutIsAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := CheckoutCart(db, alice.ID, time.Now())
+	_, err := CheckoutCart(db, alice.ID, pickup, time.Now())
 	var oos *OutOfStockError
 	if !errors.As(err, &oos) || oos.Title != "Hoodie" || oos.Size != "S" || oos.Left != 1 {
 		t.Fatalf("want OutOfStockError for Hoodie (S) with 1 left, got %v", err)
@@ -166,7 +166,7 @@ func TestCartCheckoutIsAllOrNothing(t *testing.T) {
 	if err := SetCartQuantity(db, alice.ID, hoodieLine.VariantID, 1); err != nil {
 		t.Fatal(err)
 	}
-	order, err := CheckoutCart(db, alice.ID, time.Now())
+	order, err := CheckoutCart(db, alice.ID, pickup, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestExpiredOrderReturnsStock(t *testing.T) {
 	item := newProduct(t, db, "Cap", 3000_00, map[string]int{"One size": 1})
 	start := time.Now()
 
-	order, err := PlaceOrder(db, alice.ID, item, "One size", start)
+	order, err := PlaceOrder(db, alice.ID, item, "One size", pickup, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestPaymentWebhookIsIdempotent(t *testing.T) {
 	db := testDB(t)
 	alice := newUser(t, db, "alice")
 	item := newProduct(t, db, "Scarf", 4000_00, map[string]int{"One size": 3})
-	order, err := PlaceOrder(db, alice.ID, item, "One size", time.Now())
+	order, err := PlaceOrder(db, alice.ID, item, "One size", pickup, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestAdminCancelOfPaidOrderOwesRefund(t *testing.T) {
 	boss := newUser(t, db, "boss")
 	alice := newUser(t, db, "alice")
 	item := newProduct(t, db, "Coat", 20000_00, map[string]int{"L": 1})
-	order, _ := PlaceOrder(db, alice.ID, item, "L", time.Now())
+	order, _ := PlaceOrder(db, alice.ID, item, "L", pickup, time.Now())
 	providerID := "pay_test2"
 	p := models.Payment{OrderID: order.ID, AmountTiyn: order.TotalTiyn, Method: "card",
 		Provider: "qosshypay", Status: models.PaymentPending, ProviderPaymentID: &providerID}

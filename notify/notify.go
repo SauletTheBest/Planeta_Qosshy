@@ -71,10 +71,29 @@ func Letter(ev events.OrderEvent, shopURL string) (util.Email, bool) {
 		fmt.Fprintf(&b, "  • %s%s × %d — %s ₸\n", it.Title, size, it.Quantity,
 			money.Tiyn(it.UnitPriceTiyn*int64(it.Quantity)))
 	}
-	fmt.Fprintf(&b, "Итого: %s ₸\n\nВаши заказы: %s/orders\n\n— Planeta Qosshy\n",
-		money.Tiyn(ev.TotalTiyn), strings.TrimRight(shopURL, "/"))
+	if d := ev.Delivery; d != nil && d.FeeTiyn > 0 {
+		fmt.Fprintf(&b, "  • Доставка — %s ₸\n", money.Tiyn(d.FeeTiyn))
+	}
+	fmt.Fprintf(&b, "Итого: %s ₸\n", money.Tiyn(ev.TotalTiyn))
+	if d := ev.Delivery; d != nil {
+		b.WriteString("\n" + deliveryText(*d) + "\n")
+	}
+	fmt.Fprintf(&b, "\nВаши заказы: %s/orders\n\n— Planeta Qosshy\n", strings.TrimRight(shopURL, "/"))
 
 	return util.Email{To: ev.Customer.Email, Subject: subject + " — Planeta Qosshy", Body: b.String()}, true
+}
+
+// deliveryText says where the order goes, so the customer can spot a wrong address early.
+func deliveryText(d events.Delivery) string {
+	where := "Самовывоз: " + d.Address
+	if d.Method == "courier" {
+		where = "Доставка курьером: " + strings.TrimLeft(d.City+", "+d.Address, ", ")
+	}
+	s := where + "\nПолучатель: " + d.Recipient + ", " + util.FormatPhone(d.Phone)
+	if d.Comment != "" {
+		s += "\nКомментарий: " + d.Comment
+	}
+	return s
 }
 
 // Logger is the little the processor needs from a logger (logrus fits).

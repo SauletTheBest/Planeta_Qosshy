@@ -13,6 +13,7 @@ import (
 	"planeta_qosshy/middleware"
 	"planeta_qosshy/models"
 	"planeta_qosshy/shop"
+	"planeta_qosshy/util"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -52,8 +53,12 @@ func AdminOrders(c *gin.Context) {
 		query = query.Where("orders.status = ?", status)
 	}
 	if search != "" {
-		// "15" or "#15" is an order number, anything else is a customer's email or name.
-		if id, err := strconv.ParseUint(strings.TrimPrefix(search, "#"), 10, 32); err == nil {
+		// A phone in any spelling ("8 701 …", "+7 701 …") is compared in its stored form
+		// (idx_orders_phone). "15" or "#15" is an order number. Anything else is a
+		// customer's email or name. The phone goes first: 10–11 digits are no order number.
+		if phone, ok := util.NormalizePhoneKZ(search); ok {
+			query = query.Where("orders.phone = ?", phone)
+		} else if id, err := strconv.ParseUint(strings.TrimPrefix(search, "#"), 10, 32); err == nil {
 			query = query.Where("orders.id = ?", id)
 		} else {
 			p := likePattern(search)

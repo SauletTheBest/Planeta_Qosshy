@@ -53,11 +53,10 @@
     </tbody>
   </table>
 
-  <form action="/cart/checkout" method="POST" style="margin-top:20px;">
-    <button type="submit" class="btn btn-primary btn-block">Оформить заказ на {{.total}} ₸</button>
-  </form>
+  {{/* A link, not a form: the next page asks where to deliver; only its form creates the order. */}}
+  <a href="/cart/checkout" class="btn btn-primary btn-block" style="margin-top:20px;">Оформить заказ на {{.total}} ₸</a>
   <p style="color:#777;font-size:.85rem;margin-top:10px;text-align:center;">
-    Товары будут зарезервированы на {{.reserveMins}} мин., пока вы оплачиваете заказ на странице банка.
+    Дальше — адрес доставки и оплата. Товары резервируются только после этого.
   </p>
   {{else}}
     <div class="panel" style="text-align:center;padding:40px;">

@@ -20,14 +20,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// PaymentPage is the checkout page: what is being bought and a button to go to the bank.
+// PaymentPage is the "buy now" checkout page: the product, the delivery form and a button
+// to go to the bank.
 func PaymentPage(c *gin.Context) {
-	clothesID := c.Param("clothes_id")
-	userID := c.GetUint("userID")
-
 	// A browser gets a page, never raw JSON (and never the text of an internal error).
 	var item models.Clothes
-	if err := database.DB.Preload("Variants").First(&item, clothesID).Error; err != nil {
+	if err := database.DB.Preload("Variants").First(&item, c.Param("clothes_id")).Error; err != nil {
 		middleware.Page(c, http.StatusNotFound, "error.html", gin.H{"error": "Товар не найден"})
 		return
 	}
@@ -36,17 +34,17 @@ func PaymentPage(c *gin.Context) {
 		middleware.Page(c, http.StatusConflict, "error.html", gin.H{"error": "К сожалению, этот товар закончился"})
 		return
 	}
+	renderPaymentPage(c, http.StatusOK, item, size, deliveryDefaults(c), nil)
+}
 
-	// The shared template set loaded at startup, like every other page. Before, this page
-	// re-read the file from disk on every request (template.ParseFiles).
-	middleware.Page(c, http.StatusOK, "payment.html", gin.H{
-		"userID":       userID,
-		"clothesID":    clothesID,
-		"amount":       item.PriceTiyn,
+// renderPaymentPage shows the "buy now" page: empty-ish on the first visit, or with what the
+// customer typed and the messages next to the wrong fields after a failed submit.
+func renderPaymentPage(c *gin.Context, code int, item models.Clothes, size string, d shop.Delivery, errs shop.DeliveryErrors) {
+	middleware.Page(c, code, "payment.html", withDeliveryForm(gin.H{
 		"item":         item,
 		"selectedSize": size,
 		"reserveMins":  int(shop.ReservationTTL.Minutes()),
-	})
+	}, d, errs, item.PriceTiyn))
 }
 
 // Checkout reserves the chosen size, creates a pending order and sends the buyer to the bank.
@@ -71,7 +69,15 @@ func Checkout(c *gin.Context) {
 		return
 	}
 
-	order, err := shop.PlaceOrder(database.DB, c.GetUint("userID"), item, size, time.Now())
+	// A mistake in the form: the same page again, with what was typed and what is wrong.
+	// 422 = "I understood the request, but the data doesn't pass the rules".
+	d := deliveryFromForm(c)
+	if errs := d.Check(); errs != nil {
+		renderPaymentPage(c, http.StatusUnprocessableEntity, item, size, d, errs)
+		return
+	}
+
+	order, err := shop.PlaceOrder(database.DB, c.GetUint("userID"), item, size, d, time.Now())
 	if errors.Is(err, shop.ErrOutOfStock) {
 		middleware.Page(c, http.StatusConflict, "error.html", gin.H{"error": "К сожалению, этот размер закончился"})
 		return
