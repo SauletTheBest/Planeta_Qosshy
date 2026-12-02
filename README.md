@@ -258,6 +258,16 @@ PlanetaQosshy/
    ```
    From then on roles are changed in the admin panel: **/admin/users**.
 
+   **Demo catalog** (optional, a local stand only): 42 products with sizes and stock, then
+   real photos from Wikimedia Commons instead of the drawn placeholders:
+   ```bash
+   python scripts/seed/seed_demo.py /tmp/planeta-seed   && bash scripts/seed/apply_seed.sh
+   python scripts/seed/fetch_photos.py /tmp/planeta-photos && bash scripts/seed/apply_photos.sh
+   ```
+   The photos are other people's work under free licenses (CC0, CC BY, CC BY-SA): the footer
+   links to `/static/photo-credits.html` with the author and license of each, as the licenses
+   require. Which photo goes to which product is `scripts/seed/photos.json`.
+
 4. **Test cards** on the bank page:
 
    | Card | Result |

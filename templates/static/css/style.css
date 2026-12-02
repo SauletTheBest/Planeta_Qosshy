@@ -616,3 +616,10 @@ a.stat-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.1); }
   .delivery-methods { grid-template-columns: 1fr; }
   .payment-card { padding: 20px; }
 }
+
+/* ===== Photo credits (footer link + /static/photo-credits.html) ===== */
+.footer-credits { color: #888; font-size: .8rem; }
+.credits-page { max-width: 1100px; margin: 30px auto; }
+.credits-page > p { line-height: 1.5; color: #444; margin-bottom: 16px; }
+.credits-scroll { overflow-x: auto; }
+.credits-page td { font-size: .85rem; overflow-wrap: anywhere; }
